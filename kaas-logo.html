@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>KAAS — a Kafka implementation</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20512%20512%22%20role%3D%22img%22%20aria-label%3D%22KAAS%20gouda%20cube%22%3E%3Cdefs%3E%3CradialGradient%20id%3D%22ember%22%20cx%3D%22.42%22%20cy%3D%22.4%22%20r%3D%22.75%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23ffe9b3%22%2F%3E%3Cstop%20offset%3D%22.55%22%20stop-color%3D%22%23f7b455%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23b26f14%22%2F%3E%3C%2FradialGradient%3E%3C%2Fdefs%3E%3Cpolygon%20points%3D%22256.00%2C36.00%2065.47%2C146.00%20256.00%2C256.00%20446.53%2C146.00%22%20fill%3D%22%23f7b455%22%2F%3E%3Cpolygon%20points%3D%2265.47%2C146.00%2065.47%2C366.00%20256.00%2C476.00%20256.00%2C256.00%22%20fill%3D%22%23a85c1a%22%2F%3E%3Cpolygon%20points%3D%22446.53%2C146.00%20256.00%2C256.00%20256.00%2C476.00%20446.53%2C366.00%22%20fill%3D%22%23e0912f%22%2F%3E%3Cg%20transform%3D%22matrix%28190.53%20-110.00%20-190.53%20-110.00%20256.00%20256.00%29%22%3E%3Ccircle%20cx%3D%220.320%22%20cy%3D%220.400%22%20r%3D%220.130%22%20fill%3D%22%23c9871f%22%2F%3E%3Ccircle%20cx%3D%220.620%22%20cy%3D%220.620%22%20r%3D%220.085%22%20fill%3D%22%23c9871f%22%2F%3E%3Ccircle%20cx%3D%220.550%22%20cy%3D%220.280%22%20r%3D%220.060%22%20fill%3D%22%23c9871f%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22matrix%280.00%20220.00%20190.53%20110.00%2065.47%20146.00%29%22%3E%3Ccircle%20cx%3D%220.350%22%20cy%3D%220.300%22%20r%3D%220.110%22%20fill%3D%22%236e3c0e%22%2F%3E%3Ccircle%20cx%3D%220.620%22%20cy%3D%220.620%22%20r%3D%220.075%22%20fill%3D%22%236e3c0e%22%2F%3E%3Ccircle%20cx%3D%220.300%22%20cy%3D%220.720%22%20r%3D%220.050%22%20fill%3D%22%236e3c0e%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22matrix%28190.53%20-110.00%20-0.00%20220.00%20256.00%20256.00%29%22%3E%3Ccircle%20cx%3D%220.400%22%20cy%3D%220.350%22%20r%3D%220.100%22%20fill%3D%22url%28%23ember%29%22%2F%3E%3Ccircle%20cx%3D%220.680%22%20cy%3D%220.600%22%20r%3D%220.070%22%20fill%3D%22%238a4c14%22%2F%3E%3Ccircle%20cx%3D%220.350%22%20cy%3D%220.720%22%20r%3D%220.050%22%20fill%3D%22%238a4c14%22%2F%3E%3C%2Fg%3E%3Cpath%20d%3D%22M%20256.00%2C36.00%20L%2065.47%2C146.00%20L%2065.47%2C366.00%20L%20256.00%2C476.00%20L%20446.53%2C366.00%20L%20446.53%2C146.00%20Z%20M%20256.00%2C256.00%20L%2065.47%2C146.00%20M%20256.00%2C256.00%20L%20446.53%2C146.00%20M%20256.00%2C256.00%20L%20256.00%2C476.00%22fill%3D%22none%22%20stroke%3D%22%236b3d10%22%20stroke-width%3D%224%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E">
+<style>
+  :root{
+    --sidebar-bg:#3b2e2a; --sidebar-fg:#c8c9db; --active:#e69f67;
+    --page-fg:#262625;    --border:#b38f6b;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{
+    min-height:100vh;background:var(--sidebar-bg);color:var(--page-fg);
+    font-family:"Open Sans","Segoe UI",system-ui,-apple-system,sans-serif;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:34px;padding:40px 16px;
+  }
+  /* ---- logo: a live gouda block + wordmark ---- */
+  .logo{
+    display:flex;align-items:center;gap:22px;
+    user-select:none;transition:transform .25s ease;
+  }
+  .logo:hover{transform:scale(1.07)}
+  .logo > div{text-align:center}   /* the wide tagline sits symmetrically under KAAS */
+  .logo canvas{width:168px;height:168px;display:block;
+    filter:drop-shadow(0 5px 16px rgba(247,180,85,.3));
+    transition:filter .25s ease}
+  .logo canvas:hover{
+    filter:drop-shadow(0 0 3px rgba(247,180,85,.95))
+           drop-shadow(0 0 16px rgba(247,180,85,.45))}
+  .logo .kaas{
+    display:block;font-size:75px;font-weight:800;letter-spacing:.2em;
+    color:#f7b455;line-height:1;
+    text-shadow:0 4px 10px rgba(20,12,6,.55), 0 3px 14px rgba(224,132,40,.45);
+  }
+  .logo .tag{display:block;font-size:22px;letter-spacing:.14em;color:var(--sidebar-fg);
+    text-transform:uppercase;margin-top:10px;opacity:.9;white-space:nowrap;
+    text-shadow:0 2px 6px rgba(20,12,6,.5)}
+  /* ---- the one control on the page ---- */
+  .newKube{
+    background:none;border:1px solid rgba(247,180,85,.4);color:#f7b455;
+    border-radius:6px;padding:9px 20px;cursor:pointer;
+    font:inherit;font-size:13px;letter-spacing:.18em;text-transform:uppercase;
+    transition:border-color .18s ease,background-color .18s ease,transform .1s ease;
+  }
+  .newKube:hover{border-color:#f7b455;background:rgba(247,180,85,.1)}
+  .newKube:active{transform:translateY(1px)}
+  .newKube:focus-visible{outline:2px solid #f7b455;outline-offset:3px}
+  .controls{display:flex;flex-direction:column;align-items:center;gap:20px}
+  .buttons{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+  .status{color:var(--sidebar-fg);opacity:.75;font-size:12px;text-align:center;
+    min-height:1em;max-width:34em}
+  .status:empty{display:none}
+  .status a{color:#f7b455}
+  .dimples{
+    display:flex;align-items:center;gap:12px;color:#e6dcc8;
+    font-size:10.5px;letter-spacing:.22em;text-transform:uppercase;user-select:none;
+  }
+  .dimples input[type=range]{width:190px;accent-color:#f7b455;cursor:pointer}
+  .dimples input[type=range]:focus-visible{outline:2px solid #f7b455;outline-offset:4px}
+  .dimples b{width:24px;text-align:right;font-size:14px;font-weight:700;
+    color:#f7b455;letter-spacing:0}
+  .toggle{
+    display:flex;align-items:center;gap:9px;color:#e6dcc8;cursor:pointer;
+    font-size:10.5px;letter-spacing:.22em;text-transform:uppercase;user-select:none;
+  }
+  .toggle input[type=checkbox]{width:15px;height:15px;accent-color:#f7b455;cursor:pointer;margin:0}
+  .toggle input[type=checkbox]:focus-visible{outline:2px solid #f7b455;outline-offset:3px}
+  /* glow off: the block keeps its shape and its baked colour, loses the halo */
+  body.noglow .logo canvas,
+  body.noglow .logo canvas:hover{filter:none}
+  @media (max-width:560px){
+    .logo{flex-direction:column;gap:14px}
+    .logo canvas{width:132px;height:132px}
+    .logo .kaas{font-size:46px}
+    .logo .tag{font-size:14px}
+    .dimples input[type=range]{width:140px}
+  }
+</style>
+</head>
+<body>
+<div class="logo" id="logoBox">
+  <canvas id="logoCanvas" width="168" height="168"></canvas>
+  <div><span class="kaas" id="kaasWord">KAAS</span><span class="tag" id="kaasTag">Kafka as a service</span></div>
+</div>
+<div class="controls">
+  <label class="dimples">
+    <span>Dimples</span>
+    <input type="range" id="holeSlider" min="0" max="24" step="1" value="13"
+           aria-label="Number of dimples carved into the block">
+    <b id="holeCount">13</b>
+  </label>
+  <label class="toggle">
+    <input type="checkbox" id="glowToggle" checked>
+    <span>Inner glow</span>
+  </label>
+  <div class="buttons">
+    <button class="newKube" id="newKube" type="button">Generate a new kube</button>
+    <button class="newKube" id="download" type="button">Download PNG</button>
+  </div>
+  <p class="status" id="status" role="status"></p>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+"use strict";
+const CHEESE_SIZE  = 2.4;
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+/* ---------- cheese geometry: sharp-edged cube with sculpted holes ---------- */
+/* Hole recipes: [face axis, sign, hole count, min r, max r] */
+const GOUDA_PLAN = [
+  ["y",  1, 2, .3,  .5],
+  ["x",  1, 3, .26, .46],
+  ["z",  1, 3, .26, .46],
+  ["x", -1, 2, .26, .46],
+  ["z", -1, 2, .26, .46],
+  ["y", -1, 1, .26, .4],
+];
+const GOUDA_TONES = { top: 0xf7b455, bottom: 0xe0912f, shade: 0x8a4c14 };
+const BASE_HOLES = GOUDA_PLAN.reduce((n, f) => n + f[2], 0);   // 13, the shipped block
+/* Deterministic draws: hole i of face f always comes out of the same little
+   stream, so moving the slider ADDS or REMOVES dimples rather than scrambling
+   the block. Only a new seed — the button — re-rolls everything. */
+function rngFor(a, b){
+  let r = (((a >>> 0) * 2654435761) ^ (((b >>> 0) * 40503) >>> 0)) >>> 0;
+  return () => { r = (r * 1664525 + 1013904223) >>> 0; return r / 4294967296; };
+}
+/* Spread a total across the faces in the plan's own proportions — largest
+   remainder, so the sum is exact and the top face keeps its lion's share. */
+function holeSplit(total){
+  const raw = GOUDA_PLAN.map(f => f[2]/BASE_HOLES * total);
+  const out = raw.map(Math.floor);
+  let left = total - out.reduce((a, b) => a + b, 0);
+  const order = raw.map((v, i) => [v - Math.floor(v), i]).sort((a, b) => b[0] - a[0]);
+  for (let k = 0; left > 0; k++, left--) out[order[k % order.length][1]]++;
+  return out;
+}
+function buildCheeseGeometry(size, opts){
+  const o = opts || {};
+  const plan = GOUDA_PLAN, pal = GOUDA_TONES;
+  const seed = o.seed === undefined ? (Math.random()*1e9)|0 : (o.seed|0);
+  const total = o.holes === undefined ? BASE_HOLES : Math.max(0, o.holes|0);
+  const counts = holeSplit(total);
+  /* More dimples have to be smaller ones, or they simply will not pack onto
+     the faces and the extras get silently dropped. */
+  const rScale = Math.max(.5, Math.min(1.15, Math.sqrt(BASE_HOLES/Math.max(1, total))));
+  const half = size/2, inner = half;
+  /* raw subdivided box; faces keep their own (unwelded) vertices, so the
+     edges shade perfectly hard while the carved dimples stay smooth */
+  const geo = new THREE.BoxGeometry(size, size, size, 60, 60, 60);
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3(), dir = new THREE.Vector3();
+  const clamp = THREE.MathUtils.clamp;
+  /* each hole is a sphere hovering just above the surface; vertices caught
+     inside it get pushed out to its shell, carving a smooth dimple */
+  const holes = [];
+  function addHole(c, r){
+    for (const h of holes) if (h.c.distanceTo(c) < (h.r + r)*.8) return false;
+    holes.push({c: c.clone(), r});
+    return true;
+  }
+  const p = new THREE.Vector3(), n = new THREE.Vector3();
+  let dimples = 0;                          // face holes only — what the slider counts
+  for (let fi = 0; fi < plan.length; fi++){
+    const f = plan[fi];
+    const axes = ["x","y","z"].filter(k => k !== f[0]);
+    for (let i = 0; i < counts[fi]; i++){
+      /* its own stream, so this dimple is identical whatever the slider says
+         about the ones after it */
+      const rnd = rngFor(seed + fi*7919, i + 1);
+      for (let attempt = 0; attempt < 8; attempt++){
+        const r = (f[3] + rnd()*(f[4] - f[3])) * rScale;
+        p.set(0, 0, 0);
+        p[f[0]] = f[1]*half;
+        /* keep the whole carving sphere on this face — if it overhangs an edge
+           it shoves the neighbouring face's vertices outward and the block
+           grows a bulge */
+        const span = Math.max(0, inner - r*1.02);
+        p[axes[0]] = (rnd()*2 - 1)*span;
+        p[axes[1]] = (rnd()*2 - 1)*span;
+        n.set(0, 0, 0); n[f[0]] = f[1];
+        p.addScaledVector(n, r*.18);           // low hover -> deep, hole-like pit
+        if (addHole(p, r)){ dimples++; break; }   // else re-draw from the same stream
+      }
+    }
+  }
+  const edgePlan = [           // bites straight out of the edges
+    {free:"y", a:["x", 1], b:["z",  1]},
+    {free:"y", a:["x", 1], b:["z", -1]},
+    {free:"y", a:["x",-1], b:["z",  1]},
+    {free:"x", a:["y", 1], b:["z",  1]},
+    {free:"z", a:["y", 1], b:["x",  1]},
+  ];
+  const biteScale = plan[0][4] / .5;
+  /* the corner bites ride the same dial: a smooth block at zero, the full five
+     once the faces are as pocked as the shipped logo */
+  const bites = total === 0 ? 0
+    : Math.min(edgePlan.length, Math.max(1, Math.round(edgePlan.length * total/BASE_HOLES)));
+  for (let ei = 0; ei < bites; ei++){
+    const e = edgePlan[ei];
+    const rnd = rngFor(seed + 104729 + ei*31, 7);
+    for (let attempt = 0; attempt < 8; attempt++){
+      const r = (.2 + rnd()*.14) * biteScale * rScale;
+      p.set(0, 0, 0);
+      p[e.free] = (rnd()*1.4 - .7)*inner;
+      p[e.a[0]] = e.a[1]*half;
+      p[e.b[0]] = e.b[1]*half;
+      n.set(0, 0, 0); n[e.a[0]] = e.a[1]; n[e.b[0]] = e.b[1]; n.normalize();
+      p.addScaledVector(n, r*.1);
+      if (addHole(p, r)) break;
+    }
+  }
+  /* carve, remembering how deep each vertex went */
+  const disp = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++){
+    v.set(pos.getX(i), pos.getY(i), pos.getZ(i));
+    for (const h of holes){
+      const d = v.distanceTo(h.c);
+      if (d < h.r && d > 1e-6){
+        dir.subVectors(v, h.c).multiplyScalar(1/d);
+        v.copy(h.c).addScaledVector(dir, h.r);
+        disp[i] += (h.r - d);
+      }
+    }
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  /* painted-on gradient; holes tint darker — they're unlit cavities in a
+     glowing body */
+  const top = new THREE.Color(pal.top);
+  const bottom = new THREE.Color(pal.bottom);
+  const shade = new THREE.Color(pal.shade);
+  const colors = new Float32Array(pos.count*3);
+  const col = new THREE.Color();
+  for (let i = 0; i < pos.count; i++){
+    const t = (pos.getY(i) + half)/size;
+    col.copy(bottom).lerp(top, clamp(t, 0, 1));
+    col.lerp(shade, Math.min(1, disp[i]/.22)*.85);
+    colors[i*3] = col.r; colors[i*3 + 1] = col.g; colors[i*3 + 2] = col.b;
+  }
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  /* per-vertex translucency: the deeper a hole was carved, the thinner the
+     wall between the surface and the light inside — the hotter it glows */
+  const glow = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++){
+    const k = Math.min(1, disp[i]/.2);
+    glow[i] = k*k*(3 - 2*k);
+  }
+  geo.setAttribute("glowdepth", new THREE.Float32BufferAttribute(glow, 1));
+  geo.computeVertexNormals();
+  geo.userData.holes = dimples;           // what actually fit, not what was asked
+  return geo;
+}
+/* ---------- the carved-glow material ---------- */
+const cheeseMat = new THREE.MeshStandardMaterial({
+  vertexColors: true, roughness:.62, metalness:0,
+  emissive: 0xff8c26, emissiveIntensity:.95
+});
+cheeseMat.onBeforeCompile = (shader) => {
+  shader.vertexShader = shader.vertexShader
+    .replace("#include <common>",
+      "attribute float glowdepth;\nvarying float vGlowDepth;\nvarying vec3 vLocalPos;\n#include <common>")
+    .replace("#include <begin_vertex>",
+      "#include <begin_vertex>\nvGlowDepth = glowdepth;\nvLocalPos = transformed;");
+  shader.fragmentShader = shader.fragmentShader
+    .replace("#include <common>",
+      "varying float vGlowDepth;\nvarying vec3 vLocalPos;\n#include <common>")
+    .replace("#include <emissivemap_fragment>",
+      ["#include <emissivemap_fragment>",
+       "{",
+       "  float cavity = 1.0 - vGlowDepth;                  // 0 deep inside the holes",
+       "  float d = length( vLocalPos );                    // distance to the light at the core",
+       "  float radial = pow( clamp( " + (CHEESE_SIZE/2).toFixed(3) + " / max( d, 0.001 ), 0.0, 1.0 ), 2.5 );",
+       "  float k = cavity * radial;",
+       "  vec3 ember = totalEmissiveRadiance * vec3( 0.30, 0.15, 0.05 );",
+       "  totalEmissiveRadiance = mix( ember, totalEmissiveRadiance, k );  // falls to dark orange, never black",
+       "}"].join("\n"));
+};
+/* ---------- the logo ----------
+   Not an icon of the cheese — the cheese. The logo block is built by
+   buildCheeseGeometry and glows from within, and is re-carved differently on
+   every page load (and on every press of the button). */
+const logoCanvas = document.getElementById("logoCanvas");
+const logoRenderer = new THREE.WebGLRenderer({
+  canvas: logoCanvas, alpha: true, antialias: true,
+  preserveDrawingBuffer: true      // so the export can read the pixels back
+});
+logoRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+logoRenderer.setSize(168, 168, false);   // backing store matches the CSS 168px
+logoRenderer.outputEncoding = THREE.sRGBEncoding;
+const logoScene = new THREE.Scene();
+/* The Kubernetes nod: a cube's outline is a regular hexagon exactly when you
+   look straight down its body diagonal — and only an ORTHOGRAPHIC camera keeps
+   it regular; perspective would bow the edges. So the camera sits on (1,1,1)
+   and at REST the block sits unrotated, so the hexagon comes out pointy-top
+   like the k8s mark. On hover it tilts after the cursor — deliberately breaking
+   the hexagon to reveal the cube — and eases back to the exact pose on leave. */
+const logoCam = new THREE.OrthographicCamera(-1.52, 1.52, 1.52, -1.52, .1, 30);
+logoCam.position.set(3.5, 3.5, 3.5);
+logoCam.lookAt(0, 0, 0);
+let cubeSeed  = (Math.random()*1e9)|0;      // the carve; the button re-rolls it
+let holeCount = BASE_HOLES;                 // the slider
+let recarve   = false;                      // rebuild on the next frame
+const logoBlock = new THREE.Mesh(
+  buildCheeseGeometry(CHEESE_SIZE, {seed: cubeSeed, holes: holeCount}), cheeseMat);
+logoBlock.scale.setScalar(.66);
+logoScene.add(logoBlock);
+const logoEmber = new THREE.PointLight(0xff8c26, 2.6, 13, 2);   // the inner ember
+logoScene.add(logoEmber);
+const logoKey = new THREE.DirectionalLight(0xfff1da, .85);
+logoKey.position.set(2.5, 3.5, 4);
+logoScene.add(logoKey);
+const logoAmbient = new THREE.HemisphereLight(0xc8c9db, 0x3b2e2a, .4);
+logoScene.add(logoAmbient);
+/* The soft yellow outline: an inverted hull, but of the PLATONIC cheese — a
+   rounded box, not the carved block, so the ring is clean of dimples. */
+function roundedBoxGeometry(size, radius, seg){
+  const g = new THREE.BoxGeometry(size, size, size, seg, seg, seg);
+  const pos = g.attributes && g.attributes.position;
+  if (pos && pos.count){
+    const inner = size/2 - radius;
+    for (let i = 0; i < pos.count; i++){
+      const px = pos.getX(i), py = pos.getY(i), pz = pos.getZ(i);
+      const cx = Math.max(-inner, Math.min(inner, px));
+      const cy = Math.max(-inner, Math.min(inner, py));
+      const cz = Math.max(-inner, Math.min(inner, pz));
+      const dx = px-cx, dy = py-cy, dz = pz-cz;
+      const d = Math.hypot(dx, dy, dz) || 1;
+      pos.setXYZ(i, cx + dx/d*radius, cy + dy/d*radius, cz + dz/d*radius);
+    }
+    g.computeVertexNormals();
+  }
+  return g;
+}
+const logoOutline = new THREE.Mesh(roundedBoxGeometry(CHEESE_SIZE, .30, 10),
+  new THREE.MeshBasicMaterial({color:0xf7b455, side:THREE.BackSide, transparent:true, opacity:0}));
+logoOutline.scale.setScalar(.66 * 1.06);
+logoScene.add(logoOutline);
+let logoHover = 0, logoHoverTgt = 0;         // eased 0..1
+let logoTiltX = 0, logoTiltY = 0;            // where the cursor is asking it to look
+let popT = 1;                                // 0..1: the squash after a fresh carve
+logoCanvas.addEventListener("pointerenter", () => { logoHoverTgt = 1; });
+logoCanvas.addEventListener("pointerleave", () => { logoHoverTgt = 0; logoTiltX = 0; logoTiltY = 0; });
+logoCanvas.addEventListener("pointermove", (e) => {
+  const r = logoCanvas.getBoundingClientRect();
+  const nx = (e.clientX - ((r.left || 0) + r.width/2))  / (r.width/2);
+  const ny = (e.clientY - ((r.top  || 0) + r.height/2)) / (r.height/2);
+  logoTiltY = Math.max(-1, Math.min(1, nx)) * .20;
+  logoTiltX = Math.max(-1, Math.min(1, ny)) * .15;
+});
+/* ---- carving on demand ----
+   Both controls just mark the block dirty; the loop does the work, so holding
+   the slider down re-carves once a frame at most instead of once an event. The
+   old geometry is disposed or the GPU keeps every block you ever asked for. */
+const holeSlider = document.getElementById("holeSlider");
+const holeReadout = document.getElementById("holeCount");
+function recarveNow(){
+  const old = logoBlock.geometry;
+  logoBlock.geometry = buildCheeseGeometry(CHEESE_SIZE, {seed: cubeSeed, holes: holeCount});
+  if (old && old.dispose) old.dispose();
+  holeReadout.textContent = logoBlock.geometry.userData.holes;
+}
+holeSlider.value = holeCount;
+holeReadout.textContent = logoBlock.geometry.userData.holes;
+holeSlider.addEventListener("input", () => {
+  holeCount = parseInt(holeSlider.value, 10) || 0;
+  recarve = true;
+});
+document.getElementById("newKube").addEventListener("click", () => {
+  cubeSeed = (Math.random()*1e9)|0;         // a genuinely different block
+  recarve = true;
+  if (!reduceMotion) popT = 0;              // and a squash to announce it
+});
+/* ---- glow off ----
+   The ember at the core, the emissive on the surface and the CSS halo all go
+   at once — leave any one of them and the block still looks lit. What's left is
+   the baked vertex gradient under plain lighting, so the key and hemisphere are
+   lifted to compensate: without that the cavities read as black holes rather
+   than shadowed pits. */
+let glowOn = true;
+const glowToggle = document.getElementById("glowToggle");
+function applyGlow(){
+  document.body.classList.toggle("noglow", !glowOn);
+  logoKey.intensity = glowOn ? .85 : 1.25;
+  logoAmbient.intensity = glowOn ? .4 : .85;
+}
+glowToggle.checked = glowOn;
+glowToggle.addEventListener("change", () => { glowOn = glowToggle.checked; applyGlow(); });
+applyGlow();
+/* ---- export ----
+   The whole lockup as a transparent PNG at 4x. The cube is RE-RENDERED at
+   export size rather than scaled up from the 168px canvas, so the edges stay
+   crisp; the wordmark is redrawn in 2D because CSS text can't be read into a
+   canvas. Letter-spacing is applied glyph by glyph — the 2D context's
+   letterSpacing property isn't in every browser yet. */
+const EXPORT_SCALE = 4;
+const FONT_STACK = '"Open Sans","Segoe UI",system-ui,-apple-system,sans-serif';
+function trackedWidth(ctx, text, sp){
+  let w = 0;
+  for (const ch of text) w += ctx.measureText(ch).width + sp;
+  return w - sp;                    // no trailing gap after the last glyph
+}
+function drawTracked(ctx, text, x, y, sp){
+  for (const ch of text){ ctx.fillText(ch, x, y); x += ctx.measureText(ch).width + sp; }
+}
+function exportPNG(){
+  const S = EXPORT_SCALE;
+  const cube = 168*S, gap = 22*S, pad = 40*S, KFS = 75*S;
+  const TAG = "Kafka as a service".toUpperCase();
+  const out = document.createElement("canvas");
+  const ctx = out.getContext("2d");
+  /* measure first: the tagline is sized to match the wordmark's width, exactly
+     as fitTagline does on the page. Width is linear in font-size (the tracking
+     is em-based), so one multiplication lands it. */
+  ctx.font = "800 " + KFS + "px " + FONT_STACK;
+  const wordW = trackedWidth(ctx, "KAAS", KFS*.2);
+  /* actualBoundingBoxAscent is missing on older engines, and an undefined here
+     propagates as NaN into out.width — which the canvas silently coerces to 0,
+     giving a blank image and no error anywhere. Estimate instead. */
+  const ascent = (m, size) => (m && m.actualBoundingBoxAscent) || size*.72;
+  const capH  = ascent(ctx.measureText("KAAS"), KFS);
+  let TFS = 22*S;
+  ctx.font = "400 " + TFS + "px " + FONT_STACK;
+  TFS = TFS * wordW / trackedWidth(ctx, TAG, TFS*.14);
+  ctx.font = "400 " + TFS + "px " + FONT_STACK;
+  const tagW = trackedWidth(ctx, TAG, TFS*.14);
+  const tagH = ascent(ctx.measureText(TAG), TFS);
+  const textW = Math.max(wordW, tagW), textH = capH + 12*S + tagH;
+  out.width  = Math.ceil(pad*2 + cube + gap + textW);
+  out.height = Math.ceil(pad*2 + Math.max(cube, textH));
+  /* the block always exports in its resting pose — the hexagon IS the mark, so
+     a half-eased hover tilt must not end up in the file */
+  const rx = logoBlock.rotation.x, ry = logoBlock.rotation.y, rz = logoBlock.rotation.z;
+  const sc = logoBlock.scale.x, op = logoOutline.material.opacity;
+  const dpr = logoRenderer.getPixelRatio();
+  logoBlock.rotation.set(0, 0, 0);
+  logoBlock.scale.setScalar(.66);
+  logoOutline.rotation.set(0, 0, 0);
+  logoOutline.material.opacity = 0;
+  logoRenderer.setPixelRatio(1);
+  logoRenderer.setSize(cube, cube, false);        // updateStyle false: layout untouched
+  logoRenderer.render(logoScene, logoCam);
+  ctx.drawImage(logoCanvas, pad, (out.height - cube)/2, cube, cube);
+  /* put the live canvas back exactly as it was, in this same tick, so nothing
+     ever composites at the wrong size */
+  logoRenderer.setPixelRatio(dpr);
+  logoRenderer.setSize(168, 168, false);
+  logoBlock.rotation.set(rx, ry, rz);
+  logoBlock.scale.setScalar(sc);
+  logoOutline.material.opacity = op;
+  logoRenderer.render(logoScene, logoCam);
+  const tx = pad + cube + gap, ty = (out.height - textH)/2;
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = "#f7b455";
+  ctx.font = "800 " + KFS + "px " + FONT_STACK;
+  drawTracked(ctx, "KAAS", tx + (textW - wordW)/2, ty + capH, KFS*.2);
+  ctx.fillStyle = "rgba(200,201,219,.9)";
+  ctx.font = "400 " + TFS + "px " + FONT_STACK;
+  drawTracked(ctx, TAG, tx + (textW - tagW)/2, ty + capH + 12*S + tagH, TFS*.14);
+  const name = "kaas-logo-" + holeCount + "-dimples.png";
+  out.toBlob((blob) => {
+    if (!blob){ saveFailed("The browser couldn't encode the image."); return; }
+    if (lastURL) URL.revokeObjectURL(lastURL);
+    lastURL = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = lastURL;
+    a.download = name;
+    /* in the document, not floating: a detached anchor's click is ignored by
+       some browsers. And the object URL is NOT revoked here — revoking in the
+       same tick as the click cancels the download before it starts. It's
+       released when the next export replaces it. */
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    /* No event tells us whether the download actually began — a sandboxed
+       preview frame drops it silently — so always leave a link that works
+       by hand. */
+    status.innerHTML = "";
+    status.append("Saved " + name + ". Nothing downloaded? ");
+    const link = document.createElement("a");
+    link.href = lastURL;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.download = name;
+    link.textContent = "open the image";
+    status.append(link);
+  }, "image/png");
+}
+function saveFailed(why){
+  status.textContent = why + " Try again, or open the page in a browser tab.";
+}
+let lastURL = null;
+const status = document.getElementById("status");
+document.getElementById("download").addEventListener("click", () => {
+  try { exportPNG(); }
+  catch (err){ saveFailed("The export failed: " + err.message + "."); }
+});
+/* Line the tagline up under KAAS at exactly the same width. Rendered width
+   depends on whichever font the viewer actually has, so this is measured, not
+   authored: scale the tagline's font-size by the ratio of the two GLYPH widths.
+   One subtlety — CSS letter-spacing adds a trailing space after the last glyph
+   (.2em on KAAS, .14em on the tag), which the bounding rect includes; left
+   uncorrected the right edges would miss by ~11px. */
+function fitTagline(){
+  const word = document.getElementById("kaasWord");
+  const tag  = document.getElementById("kaasTag");
+  if (!word || !word.getBoundingClientRect) return;
+  const KFS = parseFloat(getComputedStyle(word).fontSize) || 75;
+  const KSP = .2, TSP = .14;
+  const cur = parseFloat(tag.style.fontSize) || parseFloat(getComputedStyle(tag).fontSize) || 22;
+  const kGlyph = word.getBoundingClientRect().width - KSP*KFS;
+  const tGlyph = tag.getBoundingClientRect().width  - TSP*cur;
+  if (kGlyph > 0 && tGlyph > 0)
+    tag.style.fontSize = (cur * kGlyph / tGlyph).toFixed(2) + "px";
+}
+fitTagline();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitTagline);
+window.addEventListener("resize", () => { document.getElementById("kaasTag").style.fontSize = ""; fitTagline(); });
+/* ---------- loop ----------
+   The ember pulses; on hover the block leans after the cursor (plus a faint
+   idle sway) and the inverted-hull outline fades up. reduceMotion keeps it
+   still — outline only. */
+const clock = new THREE.Clock();
+function animate(){
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 1/30);
+  const t  = clock.elapsedTime;
+  if (recarve){ recarve = false; recarveNow(); }
+  const pulse = reduceMotion ? 1 : 1 + Math.sin(t*2.1) * .16;
+  /* the loop owns these two, so the toggle has to be read here or it would be
+     overwritten by the next frame's pulse */
+  cheeseMat.emissiveIntensity = glowOn ? .95 * pulse : 0;
+  logoEmber.intensity = glowOn ? 2.6 * pulse : 0;
+  logoHover += (logoHoverTgt - logoHover) * Math.min(1, 10*dt);
+  if (reduceMotion){
+    logoBlock.rotation.set(0, 0, 0);
+  } else {
+    const sway = logoHover * .04;
+    logoBlock.rotation.x += ((logoTiltX*logoHover + Math.sin(t*1.3)*sway) - logoBlock.rotation.x) * Math.min(1, 8*dt);
+    logoBlock.rotation.y += ((logoTiltY*logoHover + Math.cos(t*1.1)*sway) - logoBlock.rotation.y) * Math.min(1, 8*dt);
+  }
+  /* the fresh-carve pop: a quick overshoot back to the resting scale */
+  if (popT < 1){
+    popT = Math.min(1, popT + dt/.34);
+    const k = 1 - popT;
+    logoBlock.scale.setScalar(.66 * (1 + .13*k*k*Math.cos(popT*10)));
+  } else {
+    logoBlock.scale.setScalar(.66);
+  }
+  logoOutline.rotation.copy(logoBlock.rotation);
+  logoOutline.scale.setScalar(logoBlock.scale.x * 1.06);
+  logoOutline.material.opacity = logoHover * .85;
+  logoRenderer.render(logoScene, logoCam);
+}
+animate();
+})();
+</script>
+</body>
+</html>
