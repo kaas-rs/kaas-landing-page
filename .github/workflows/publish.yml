@@ -1,7 +1,7 @@
 name: Publish site
 
 # Deploys the landing page to https://kaas.rs/. That is the whole job — the
-# book is a separate Pages site built and deployed from kaas-rs/kaas, which
+# book is a separate Pages site built and deployed from kaas-rs/kaas-broker, which
 # this page links to by absolute URL. No handoff, no token, no cron.
 
 on:

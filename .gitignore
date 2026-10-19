@@ -1,4 +1,4 @@
 # assembled Pages artifact (landing page + book), built by CI
 /_site/
-# the book checkout pulled from kaas-rs/kaas
+# the book checkout pulled from kaas-rs/kaas-broker
 /.book/

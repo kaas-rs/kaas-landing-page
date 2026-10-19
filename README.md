@@ -20,13 +20,13 @@ is pinned to whatever those URLs keep serving. Vendoring both would remove
 that dependency at the cost of ~2.6 MB in-repo.
 
 It is **not** the documentation. The kaas book is a separate Pages site, built
-and deployed from [kaas-rs/kaas](https://github.com/kaas-rs/kaas) at
-<https://kaas-rs.github.io/kaas/>, and the cards here link to it by absolute
+and deployed from [kaas-rs/kaas-broker](https://github.com/kaas-rs/kaas-broker) at
+<https://kaas-rs.github.io/kaas-broker/>, and the cards here link to it by absolute
 URL.
 
 ```
-kaas-rs/kaas              ──▶ kaas-rs.github.io/kaas/   (the book)
-kaas-rs/kaas-landing-page ──▶ kaas.rs                   (this page)  ──links──▶
+kaas-rs/kaas-broker       ──▶ kaas-rs.github.io/kaas-broker/  (the book)
+kaas-rs/kaas-landing-page ──▶ kaas.rs                         (this page)  ──links──▶
 ```
 
 The two sites share no build, no branch, and no credential. That is
