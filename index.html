@@ -263,7 +263,9 @@
     </span>
     <span class="switch__sr">Dark mode</span>
   </label>
-  <details class="camPanel">
+  <!-- A tuning tool, not part of the page: hidden unless the URL ends in
+       #debug (the script below toggles it on hashchange too). -->
+  <details class="camPanel" hidden>
     <summary>camera</summary>
     <label>distance <input type="range" id="camDist" min="16" max="70" step=".5" value="50"><b id="camDistV">50</b></label>
     <label>height <input type="range" id="camHf" min=".12" max="1.05" step=".01" value=".18"><b id="camHfV">.18</b></label>
@@ -761,6 +763,13 @@ function toggleMode(forceDark){
 }
 /* the camera fine-tune panel drives camTune and re-fits live */
 {
+  /* Shown only at kaas.rs/#debug. A hash change does not reload the page, so
+     follow hashchange as well: adding or removing #debug toggles it in place. */
+  const panel = document.querySelector(".camPanel");
+  const showIfDebug = () => { if (panel) panel.hidden = location.hash !== "#debug"; };
+  showIfDebug();
+  window.addEventListener("hashchange", showIfDebug);
+
   const wire = (id, key, fmt) => {
     const el = document.getElementById(id), out = document.getElementById(id + "V");
     if (!el) return;
