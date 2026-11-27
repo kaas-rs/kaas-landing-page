@@ -93,6 +93,39 @@
   .licenseNote a{color:var(--active)}
   @media (max-width:760px){.cards{grid-template-columns:1fr}}
 
+  /* ---- the kaas-rs project directory, under the broker cards ----
+     Not whole-card links like .card above: most projects have more than one
+     place to go (docs, repo, a second repo), so each card carries its own. */
+  .projects{max-width:1000px;margin:76px auto 0}
+  .projects__kicker{display:block;margin-bottom:4px;color:#f7b455;font-size:11px;
+    letter-spacing:.26em;text-transform:uppercase;opacity:.75}
+  .projects__title{color:#f5ecd9;font-size:clamp(22px, 3vw, 28px);font-weight:700;
+    letter-spacing:.02em;margin-bottom:10px}
+  .projects__lede{max-width:700px;font-size:14.5px;line-height:1.65;
+    color:var(--sidebar-fg);opacity:.9;margin-bottom:28px}
+  .projects__grid{display:grid;grid-template-columns:repeat(2,1fr);gap:22px}
+  .project{display:flex;flex-direction:column;background:#463832;
+    border:1px solid var(--border);border-radius:8px;padding:24px 24px 20px;
+    color:var(--sidebar-fg)}
+  .project__head{display:flex;align-items:baseline;justify-content:space-between;
+    gap:14px;margin-bottom:10px}
+  .project h3{font-size:18px;color:var(--active)}
+  .project__role{flex:none;color:#f7b455;font-size:10.5px;letter-spacing:.2em;
+    text-transform:uppercase;opacity:.75}
+  .project p{font-size:13.5px;line-height:1.6;opacity:.9;margin-bottom:14px}
+  .project code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:.92em;color:#e8ddca;white-space:nowrap}   /* a repo name split at its hyphen reads as two words */
+  .project__ships{list-style:none;display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px}
+  .project__ships li{font-size:11.5px;line-height:1;padding:5px 9px;border-radius:999px;
+    border:1px solid rgba(179,143,107,.5);background:rgba(0,0,0,.14);color:#e8ddca}
+  .project__ships li.on-lib{border-color:rgba(247,180,85,.55);color:#f7b455}
+  .project__links{margin-top:auto;display:flex;flex-wrap:wrap;gap:6px 22px}
+  .project__links a{color:#f7b455;font-size:14.5px;letter-spacing:.06em;text-decoration:none}
+  .project__links a:hover{text-decoration:underline;text-underline-offset:3px}
+  .projects__all{margin-top:24px;font-size:13px;color:var(--sidebar-fg);opacity:.85}
+  .projects__all a{color:var(--active)}
+  @media (max-width:760px){.projects__grid{grid-template-columns:1fr}}
+
   .toast{
     position:fixed;left:50%;bottom:calc(34vh + 70px);z-index:60;   /* floats above the about glass */
     transform:translate(-50%,16px);
@@ -290,7 +323,103 @@
       <span class="go">View the repo →</span>
     </a>
   </div>
-  <p class="licenseNote">KAAS is open source under the
+
+  <!-- One card per repository in the kaas-rs org (the two canaries share one:
+       they are a pair, and neither means much alone). This list is written by
+       hand — a new repo in the org needs a card here, or this page quietly
+       stops being the index of the project.
+
+       Links go to repo roots and docs-site roots only, never deep pages, so a
+       rename inside another repo cannot break them. Same new-tab rule as the
+       cards above: every one of them leaves this origin. -->
+  <section class="projects" aria-labelledby="projectsTitle">
+    <span class="projects__kicker">The kaas-rs projects</span>
+    <h2 class="projects__title" id="projectsTitle">One broker, and the tools around it</h2>
+    <p class="projects__lede">KAAS is the broker. Beside it, under the same
+      organisation, sit a Rust client library, a web UI and a pair of canaries.
+      Those three speak plain Kafka, so they work against any cluster &mdash;
+      not only one running KAAS.</p>
+
+    <div class="projects__grid">
+      <article class="project">
+        <div class="project__head">
+          <h3>kaas-broker</h3>
+          <span class="project__role">Broker</span>
+        </div>
+        <p>The Kafka-wire-compatible broker and the operator that runs it.
+          Kubernetes Leases, CRDs and a shared volume stand in for KRaft,
+          ZooKeeper and replication; Java, librdkafka and franz-go clients
+          connect unchanged.</p>
+        <ul class="project__ships" aria-label="Ships as">
+          <li>Helm chart</li><li>broker image</li><li>operator image</li>
+        </ul>
+        <div class="project__links">
+          <a target="_blank" rel="noopener" href="https://kaas-rs.github.io/kaas-broker/">The book →</a>
+          <a target="_blank" rel="noopener" href="https://github.com/kaas-rs/kaas-broker">Repository →</a>
+        </div>
+      </article>
+
+      <article class="project">
+        <div class="project__head">
+          <h3>kaas-lib</h3>
+          <span class="project__role">Client library</span>
+        </div>
+        <p>A Kafka 4.x client for Rust, built directly on the
+          <code>kafka-protocol</code> codec: admin, produce and consume, with no
+          librdkafka underneath. It shares no code with the broker on purpose,
+          which is what makes it the broker's conformance harness.</p>
+        <ul class="project__ships" aria-label="Ships as">
+          <li>crates.io</li><li>6 crates, one version</li>
+        </ul>
+        <div class="project__links">
+          <a target="_blank" rel="noopener" href="https://kaas-rs.github.io/kaas-lib/">Documentation →</a>
+          <a target="_blank" rel="noopener" href="https://github.com/kaas-rs/kaas-lib">Repository →</a>
+        </div>
+      </article>
+
+      <article class="project">
+        <div class="project__head">
+          <h3>kaas-ui</h3>
+          <span class="project__role">Web UI</span>
+        </div>
+        <p>A multi-cluster Kafka UI in one small binary: an Axum backend and a
+          React frontend. Topics, live messages, consumer groups, schemas, ACLs,
+          quotas and Kafka Connect &mdash; and every write must clear the
+          cluster's ceiling and the caller's role, and is audited before it is
+          sent.</p>
+        <ul class="project__ships" aria-label="Ships as">
+          <li>container image</li><li>Helm chart</li><li class="on-lib">built on kaas-lib</li>
+        </ul>
+        <div class="project__links">
+          <a target="_blank" rel="noopener" href="https://github.com/kaas-rs/kaas-ui">Repository →</a>
+        </div>
+      </article>
+
+      <article class="project">
+        <div class="project__head">
+          <h3>The canaries</h3>
+          <span class="project__role">Monitoring</span>
+        </div>
+        <p>A pair that checks a cluster end to end. <code>kaas-producer-canary</code>
+          writes a sequenced Avro heartbeat every second;
+          <code>kaas-consumer-canary</code> reads it back and reports what is
+          wrong &mdash; lost, duplicated, reordered or gone silent. The right
+          answer is known in advance, so anything else is a finding.</p>
+        <ul class="project__ships" aria-label="Ships as">
+          <li>2 container images</li><li class="on-lib">built on kaas-lib</li>
+        </ul>
+        <div class="project__links">
+          <a target="_blank" rel="noopener" href="https://github.com/kaas-rs/kaas-producer-canary">Producer →</a>
+          <a target="_blank" rel="noopener" href="https://github.com/kaas-rs/kaas-consumer-canary">Consumer →</a>
+        </div>
+      </article>
+    </div>
+
+    <p class="projects__all">Every repository lives at
+      <a target="_blank" rel="noopener" href="https://github.com/kaas-rs">github.com/kaas-rs</a>.</p>
+  </section>
+
+  <p class="licenseNote">Every kaas-rs project is open source under the
     <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>
     &mdash; free to use, modify and ship.</p>
 </main>
