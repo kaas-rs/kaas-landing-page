@@ -521,7 +521,8 @@ const reduceMotion  = window.matchMedia("(prefers-reduced-motion: reduce)").matc
 
 /* ---------- renderer / scene / camera ---------- */
 const renderer = new THREE.WebGLRenderer({antialias:true});
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+let pixelRatio = Math.min(window.devicePixelRatio, 2);   // adaptPixelRatio() may lower it
+renderer.setPixelRatio(pixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -575,6 +576,120 @@ window.addEventListener("resize", () => {
   fitCamera();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
+
+/* Adaptive resolution. A 2x canvas is four times the pixels of a 1x one, and
+   on an integrated GPU that fill alone can halve the frame rate. So start at
+   the device's ratio (capped at 2, as always) and, while frames keep arriving
+   slower than ~45 fps, step the canvas down half a notch at a time to 1x. It
+   never steps back up, so it cannot oscillate, and a machine that holds its
+   frame rate never sees it. */
+const adapt = { warm: 3, frames: 0, time: 0 };    // skip the first seconds: shader compiles
+function adaptPixelRatio(rawDt){
+  if (pixelRatio <= 1 || rawDt > 1) return;      // at the floor, or back from a hidden tab
+  if (adapt.warm > 0){ adapt.warm -= rawDt; return; }
+  adapt.frames++; adapt.time += rawDt;
+  if (adapt.time < 2) return;
+  const slow = adapt.time/adapt.frames > 1/45;
+  adapt.frames = 0; adapt.time = 0;
+  if (!slow) return;
+  pixelRatio = Math.max(1, pixelRatio - .5);
+  renderer.setPixelRatio(pixelRatio);             // resizes the drawing buffer too
+  adapt.warm = 1;                                 // judge the new size on its own frames
+}
+
+/* Nothing to draw while the hero is scrolled out of view (reading the cards
+   below). The simulation keeps running, so the scene has moved on when you
+   scroll back, but both renders are skipped: they are nearly the whole cost
+   of a frame, and the sim alone is about a millisecond. */
+let heroOnScreen = true;
+if ("IntersectionObserver" in window){
+  new IntersectionObserver(es => { heroOnScreen = es[es.length - 1].isIntersecting; })
+    .observe(document.getElementById("hero"));
+}
+
+/* ---------- static batching ----------
+   Three.js spends a draw call per mesh, plus one per shadow map the mesh casts
+   into, and most of this scene is scenery that never moves once it is built:
+   ~460 meshes of forest, ~120 of fence, 45 of carton, 36 wool clumps a sheep.
+   bakeMeshes() welds a set of meshes into one geometry per material and
+   shadow setting, in the local space of a root object, so each set costs one
+   draw call instead of dozens or hundreds. Shapes, materials and shadow flags
+   come out exactly as they went in; only the per-mesh overhead goes. Use it
+   only for meshes that never move relative to that root afterwards. */
+const _bakeInv = new THREE.Matrix4(), _bakeM = new THREE.Matrix4();
+const _bakeN = new THREE.Matrix3(), _bakeV = new THREE.Vector3();
+function bakeMeshes(root, meshes){
+  root.updateWorldMatrix(true, true);
+  _bakeInv.copy(root.matrixWorld).invert();
+  const buckets = new Map();
+  for (const m of meshes){
+    const key = m.material.uuid + "|" + m.castShadow + "|" + m.receiveShadow;
+    let b = buckets.get(key);
+    if (!b) buckets.set(key, b = {material: m.material, castShadow: m.castShadow,
+                                  receiveShadow: m.receiveShadow, parts: []});
+    b.parts.push(m);
+  }
+  const out = [];
+  for (const b of buckets.values()){
+    const withUv = b.parts.every(m => m.geometry.attributes.uv);
+    let nv = 0, ni = 0;
+    for (const m of b.parts){
+      const g = m.geometry;
+      nv += g.attributes.position.count;
+      ni += g.index ? g.index.count : g.attributes.position.count;
+    }
+    const pos = new Float32Array(nv*3), nor = new Float32Array(nv*3);
+    const uv = withUv ? new Float32Array(nv*2) : null;
+    const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+    let vo = 0, io = 0;
+    for (const m of b.parts){
+      const g = m.geometry, P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv;
+      _bakeM.multiplyMatrices(_bakeInv, m.matrixWorld);
+      _bakeN.getNormalMatrix(_bakeM);
+      for (let i = 0; i < P.count; i++){
+        const k = (vo + i)*3;
+        _bakeV.fromBufferAttribute(P, i).applyMatrix4(_bakeM);
+        pos[k] = _bakeV.x; pos[k + 1] = _bakeV.y; pos[k + 2] = _bakeV.z;
+        _bakeV.fromBufferAttribute(N, i).applyMatrix3(_bakeN).normalize();
+        nor[k] = _bakeV.x; nor[k + 1] = _bakeV.y; nor[k + 2] = _bakeV.z;
+        if (uv){ uv[(vo + i)*2] = U.getX(i); uv[(vo + i)*2 + 1] = U.getY(i); }
+      }
+      /* a mirroring transform turns triangles inside out: swap two corners back */
+      const flip = _bakeM.determinant() < 0;
+      const src = g.index ? g.index.array : null, n = src ? src.length : P.count;
+      for (let i = 0; i < n; i += 3){
+        const v0 = src ? src[i] : i, v1 = src ? src[i + 1] : i + 1, v2 = src ? src[i + 2] : i + 2;
+        idx[io++] = vo + v0; idx[io++] = vo + (flip ? v2 : v1); idx[io++] = vo + (flip ? v1 : v2);
+      }
+      vo += P.count;
+      if (m.parent) m.parent.remove(m);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geometry.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+    if (uv) geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    geometry.setIndex(new THREE.BufferAttribute(idx, 1));
+    out.push({geometry, material: b.material, castShadow: b.castShadow, receiveShadow: b.receiveShadow});
+  }
+  return out;
+}
+/* bake every mesh under root (or just the ones given) back into root as a few
+   meshes, and drop the groups that leaves empty */
+function bakeStatic(root, meshes){
+  if (!meshes){ meshes = []; root.traverse(o => { if (o.isMesh) meshes.push(o); }); }
+  for (const b of bakeMeshes(root, meshes)){
+    const m = new THREE.Mesh(b.geometry, b.material);
+    m.castShadow = b.castShadow; m.receiveShadow = b.receiveShadow;
+    root.add(m);
+  }
+  const prune = (o) => {
+    for (const ch of [...o.children]){
+      prune(ch);
+      if (ch.type === "Group" && ch.children.length === 0) o.remove(ch);
+    }
+  };
+  prune(root);
+}
 
 /* ---------- lights ---------- */
 const hemi = new THREE.HemisphereLight(0xc8c9db, 0x3b2e2a, .42);  /* a tiny lift —
@@ -1604,6 +1719,7 @@ function makeBox(bz){
     hinge.add(flap);
     g.add(mount);
   }
+  bakeStatic(g);                 // 9 pieces -> 3 meshes (base, walls, flaps)
   scene.add(g);
   return {pos: new THREE.Vector3(BOX_X, 0, bz), pile: [], free: [], counts: {gouda: 0, feta: 0}};
 }
@@ -1636,13 +1752,42 @@ const pieceMatFeta = new THREE.MeshStandardMaterial({
 KIND_STYLE.gouda.piece = pieceMat;
 KIND_STYLE.feta.piece  = pieceMatFeta;
 
-/* pieces already delivered, piled up inside the carton */
+/* pieces already delivered, piled up inside the carton. Five cartons of up to
+   36 is 180 pieces by the time the truck comes, so they are drawn instanced —
+   one mesh per cheese for every carton — and a pile entry is only a pose (an
+   Object3D outside the scene) plus its kind. syncPiles() copies the poses in
+   whenever a pile changes or a landing pop is still settling. */
 const PILE_MAX = 36;
+const pileInst = {};
+for (const kind of ["gouda", "feta"]){
+  const im = new THREE.InstancedMesh(PIECE_GEO, KIND_STYLE[kind].piece, PILE_MAX*BOX_ZS.length);
+  im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  im.count = 0; im.visible = false;
+  im.castShadow = true;
+  im.frustumCulled = false;      // its bounding sphere is one piece's, not five cartons'
+  scene.add(im);
+  pileInst[kind] = im;
+}
+let pilesDirty = false;
+function syncPiles(){
+  const n = {gouda: 0, feta: 0};
+  for (const b of boxes) for (const m of b.pile){
+    m.updateMatrix();
+    pileInst[m.kind].setMatrixAt(n[m.kind]++, m.matrix);
+  }
+  for (const kind in pileInst){
+    const im = pileInst[kind];
+    im.count = n[kind]; im.visible = n[kind] > 0;
+    im.instanceMatrix.needsUpdate = true;
+  }
+  pilesDirty = false;
+}
 function emptyCartons(){
   for (const b of boxes){
-    for (const m of b.pile){ m.visible = false; b.free.push(m); }
+    for (const m of b.pile) b.free.push(m);
     b.pile.length = 0;
   }
+  pilesDirty = true;
 }
 function addToPile(box, kind){
   const pile = box.pile;
@@ -1653,8 +1798,9 @@ function addToPile(box, kind){
   for (let rep = 0; rep < 2; rep++){
     if (pile.length >= PILE_MAX) break;
     let m = box.free.pop();
-    if (m){ m.material = KIND_STYLE[kind || "gouda"].piece; m.visible = true; m.scale.setScalar(1); }
-    else m = new THREE.Mesh(PIECE_GEO, KIND_STYLE[kind || "gouda"].piece);
+    if (m) m.scale.setScalar(1);
+    else m = new THREE.Object3D();             // a pose: pileInst draws it
+    m.kind = kind || "gouda";
     const layer = Math.floor(pile.length / 12);
     m.position.set(
       box.pos.x + (Math.random() - .5)*(BOX_W - .6),
@@ -1662,12 +1808,11 @@ function addToPile(box, kind){
       box.pos.z + (Math.random() - .5)*(BOX_W - .6)
     );
     m.rotation.set(Math.random()*3, Math.random()*3, Math.random()*3);
-    m.castShadow = true;
-    scene.add(m);
     pile.push(m);
     if (reduceMotion) m.scale.setScalar(1);
     else { m.scale.setScalar(1.4); poppers.push({ m, t: 0 }); }
   }
+  pilesDirty = true;
 }
 const poppers = [];
 
@@ -1777,6 +1922,10 @@ function makeSheep(x, z, yaw){
   udder.scale.set(1, .8, 1.15);
   udder.position.set(0, .095, -.30);
   g.add(udder);
+  /* the jacket rides the body as one piece: core, 34 clumps, crown and udder
+     bake down to 3 meshes. Legs, neck and tail hang off groups of their own
+     and stay separate, because they move. */
+  bakeStatic(g, g.children.filter(o => o.isMesh));
 
   const neckG = new THREE.Group();
   neckG.position.set(0, .48, .10);
@@ -2221,6 +2370,7 @@ const firMats = [0x3d5a3a, 0x476b41, 0x2f4a2f].map(c => new THREE.MeshStandardMa
     const z = -26 - Math.random()*7;
     if (z < riverPath(x) - 4 && z >= -33){ makeTree(x, z, .55 + Math.random()*.6); far++; }
   }
+  bakeStatic(forest);            // ~460 meshes -> 4 (a trunk mesh and one per fir colour)
   scene.add(forest);
 }
 
@@ -2830,6 +2980,7 @@ const railMat = new THREE.MeshStandardMaterial({color:0x96744c, roughness:.85});
       px = qx; pz = qz;
     }
   }
+  bakeStatic(g);                 // ~120 posts, caps and rails -> 3 meshes
   scene.add(g);
 })();
 
@@ -3305,20 +3456,30 @@ for (let i = 0; i < TAIL_RINGS - 1; i++) for (let j = 0; j < TAIL_RAD; j++){
   const a2 = i*TAIL_RAD + j, b2 = i*TAIL_RAD + (j + 1) % TAIL_RAD;
   TAIL_INDEX.push(a2, a2 + TAIL_RAD, b2,  b2, a2 + TAIL_RAD, b2 + TAIL_RAD);
 }
-function makeTailMesh(){
+/* every tail in the crew lives in ONE mesh: tail n owns vertices
+   [n*TAIL_VERTS, (n+1)*TAIL_VERTS), so the whole crew's tails are one draw
+   call (and one per shadow map) instead of 26 */
+const TAIL_VERTS = TAIL_RINGS*TAIL_RAD;
+const tails = (() => {
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(TAIL_RINGS*TAIL_RAD*3), 3));
-  geo.setAttribute("normal",   new THREE.Float32BufferAttribute(new Float32Array(TAIL_RINGS*TAIL_RAD*3), 3));
-  geo.setIndex(TAIL_INDEX);
+  for (const name of ["position", "normal"]){
+    geo.setAttribute(name, new THREE.BufferAttribute(new Float32Array(MOUSE_COUNT*TAIL_VERTS*3), 3)
+      .setUsage(THREE.DynamicDrawUsage));
+  }
+  const index = [];
+  for (let n = 0; n < MOUSE_COUNT; n++) for (const k of TAIL_INDEX) index.push(n*TAIL_VERTS + k);
+  geo.setIndex(index);
   const m = new THREE.Mesh(geo, tailMat);
   m.castShadow = true;
   m.frustumCulled = false;      // its vertices live in world space
+  scene.add(m);
   return m;
-}
+})();
 const tTan = new THREE.Vector3(), tBin = new THREE.Vector3(), tN2 = new THREE.Vector3(), tDir = new THREE.Vector3();
-function updateTailMesh(mesh, pts, wavePhase, waveAmp){
-  const pa = mesh.geometry.attributes.position;
-  const na = mesh.geometry.attributes.normal;
+function updateTail(slot, pts, wavePhase, waveAmp){
+  const pa = tails.geometry.attributes.position;
+  const na = tails.geometry.attributes.normal;
+  const base = slot*TAIL_VERTS;
   for (let i = 0; i < TAIL_RINGS; i++){
     const p = pts[i];
     tTan.subVectors(pts[Math.min(TAIL_RINGS - 1, i + 1)], pts[Math.max(0, i - 1)]);
@@ -3333,74 +3494,91 @@ function updateTailMesh(mesh, pts, wavePhase, waveAmp){
     for (let j = 0; j < TAIL_RAD; j++){
       const th = j/TAIL_RAD * Math.PI*2;
       tDir.copy(tBin).multiplyScalar(Math.cos(th)).addScaledVector(tN2, Math.sin(th));
-      const k = (i*TAIL_RAD + j)*3;
+      const k = (base + i*TAIL_RAD + j)*3;
       pa.array[k]     = p.x + ox + tDir.x*r;
       pa.array[k + 1] = p.y + tDir.y*r;
       pa.array[k + 2] = p.z + oz + tDir.z*r;
       na.array[k] = tDir.x; na.array[k + 1] = tDir.y; na.array[k + 2] = tDir.z;
     }
   }
-  pa.needsUpdate = true; na.needsUpdate = true;
 }
 
 /* ---------- mouse (the rodent kind) factory ----------
    The head leads and the body chases it, so the mouse bends through turns
    instead of swinging around as one rigid block. Both live in world space
-   and are posed every frame. */
-function makeMouse(furColor){
-  const fur = new THREE.MeshStandardMaterial({color: furColor, roughness:.9});
-
+   and are posed every frame.
+   The crew is drawn INSTANCED. A mouse was 13 meshes, so 26 of them cost ~340
+   draw calls a frame and 130 more per shadow map. Now every rigid part shape
+   is one InstancedMesh for the whole crew (fur colour set per instance),
+   the tails share one buffer and the whiskers another: ~8 draw calls in all.
+   Each mouse's headG and bodyG are the poses those instances copy. headG
+   stays in the scene only to carry what not every mouse has at once: the
+   piece it is hauling and its alert mark. */
+const furMat = new THREE.MeshStandardMaterial({color:0xffffff, roughness:.9});   // tinted per mouse
+const crewHead = [], crewBody = [];
+{
+  const bodyT = new THREE.Group(), headT = new THREE.Group();
+  const part = (parent, geo, mat, cast, pose) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.castShadow = cast;
+    pose(m);
+    parent.add(m);
+  };
   /* body — follows the head */
-  const bodyG = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 14), fur);
-  body.scale.set(.5, .42, .72);
-  body.castShadow = true;
-  bodyG.add(body);
-  scene.add(bodyG);
-
+  part(bodyT, new THREE.SphereGeometry(1, 18, 14), furMat, true, m => m.scale.set(.5, .42, .72));
   /* head — the leader */
+  part(headT, new THREE.SphereGeometry(.32, 16, 12), furMat, true, m => m.scale.set(.9, .85, 1.05));
+  part(headT, new THREE.ConeGeometry(.16, .34, 12), furMat, false, m => {      // snout
+    m.rotation.x = Math.PI/2; m.position.set(0, -.04, .38); });
+  part(headT, new THREE.SphereGeometry(.05, 8, 8), pinkMat, false, m => m.position.set(0, -.04, .56));
+  for (const s of [-1, 1]){
+    part(headT, new THREE.SphereGeometry(.16, 12, 10), furMat, true, m => {   // ear
+      m.scale.set(1, 1.1, .35); m.position.set(.2*s, .32, -.05); });
+    part(headT, new THREE.SphereGeometry(.1, 10, 8), pinkMat, false, m => {   // inner ear
+      m.scale.set(1, 1.1, .3); m.position.set(.2*s, .32, -.01); });
+    part(headT, new THREE.SphereGeometry(.045, 8, 8), darkMat, false, m =>    // eye
+      m.position.set(.16*s, .07, .27));
+  }
+  const crewMesh = (b, list) => {
+    const im = new THREE.InstancedMesh(b.geometry, b.material, MOUSE_COUNT);
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.castShadow = b.castShadow; im.receiveShadow = b.receiveShadow;
+    im.frustumCulled = false;    // one mouse's bounding sphere can't stand for the crew
+    scene.add(im);
+    list.push(im);
+  };
+  for (const b of bakeMeshes(bodyT, [...bodyT.children])) crewMesh(b, crewBody);
+  for (const b of bakeMeshes(headT, [...headT.children])) crewMesh(b, crewHead);
+}
+const crewFur = [...crewBody, ...crewHead].filter(im => im.material === furMat);
+
+/* whiskers, head-local: six strokes a mouse, all mice in one LineSegments */
+const WHISKER_PTS = [];
+for (const s of [-1, 1]) for (let i = 0; i < 3; i++){
+  const y = -.03 + i*.035;
+  WHISKER_PTS.push(new THREE.Vector3(.05*s, y, .5), new THREE.Vector3(.35*s, y + (i-1)*.05, .4));
+}
+const whiskers = new THREE.LineSegments(new THREE.BufferGeometry(),
+  new THREE.LineBasicMaterial({color:0xffffff, transparent:true, opacity:.45}));
+whiskers.geometry.setAttribute("position",
+  new THREE.BufferAttribute(new Float32Array(MOUSE_COUNT*WHISKER_PTS.length*3), 3)
+    .setUsage(THREE.DynamicDrawUsage));
+whiskers.frustumCulled = false;
+scene.add(whiskers);
+const _wv = new THREE.Vector3();
+function poseWhiskers(slot, headMatrix){
+  const arr = whiskers.geometry.attributes.position.array;
+  for (let i = 0; i < WHISKER_PTS.length; i++){
+    _wv.copy(WHISKER_PTS[i]).applyMatrix4(headMatrix);
+    const k = (slot*WHISKER_PTS.length + i)*3;
+    arr[k] = _wv.x; arr[k + 1] = _wv.y; arr[k + 2] = _wv.z;
+  }
+}
+
+function makeMouse(){
+  const bodyG = new THREE.Object3D();         // a pose only: crewBody draws it
   const headG = new THREE.Group();
   headG.rotation.order = "YXZ";              // yaw first, then the nibble pitch
-  const head = new THREE.Mesh(new THREE.SphereGeometry(.32, 16, 12), fur);
-  head.scale.set(.9, .85, 1.05);
-  head.castShadow = true;
-  headG.add(head);
-
-  const snout = new THREE.Mesh(new THREE.ConeGeometry(.16, .34, 12), fur);
-  snout.rotation.x = Math.PI/2;
-  snout.position.set(0, -.04, .38);
-  headG.add(snout);
-
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(.05, 8, 8), pinkMat);
-  nose.position.set(0, -.04, .56);
-  headG.add(nose);
-
-  for (const s of [-1, 1]){
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(.16, 12, 10), fur);
-    ear.scale.set(1, 1.1, .35);
-    ear.position.set(.2*s, .32, -.05);
-    ear.castShadow = true;
-    headG.add(ear);
-
-    const inner = new THREE.Mesh(new THREE.SphereGeometry(.1, 10, 8), pinkMat);
-    inner.scale.set(1, 1.1, .3);
-    inner.position.set(.2*s, .32, -.01);
-    headG.add(inner);
-
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(.045, 8, 8), darkMat);
-    eye.position.set(.16*s, .07, .27);
-    headG.add(eye);
-  }
-
-  const wpts = [];
-  for (const s of [-1, 1]) for (let i = 0; i < 3; i++){
-    const y = -.03 + i*.035;
-    wpts.push(.05*s, y, .5,   .35*s, y + (i-1)*.05, .4);
-  }
-  const wg = new THREE.BufferGeometry();
-  wg.setAttribute("position", new THREE.Float32BufferAttribute(wpts, 3));
-  headG.add(new THREE.LineSegments(wg,
-    new THREE.LineBasicMaterial({color:0xffffff, transparent:true, opacity:.45})));
 
   /* the piece it's hauling, gripped in its teeth */
   const carry = new THREE.Mesh(PIECE_GEO, pieceMat);
@@ -3417,12 +3595,7 @@ function makeMouse(furColor){
   headG.add(alert);
   scene.add(headG);
 
-  /* the tail tube's rings are rewritten every frame from a world-space
-     chain of points, so the mesh is added to the scene too */
-  const tail = makeTailMesh();
-  scene.add(tail);
-
-  return {headG, bodyG, alert, carry, tail};
+  return {headG, bodyG, alert, carry};
 }
 
 /* ---------- agents ---------- */
@@ -3430,8 +3603,11 @@ const agents = [];
 for (let i = 0; i < MOUSE_COUNT; i++){
   const a0 = Math.random()*Math.PI*2;
   const r0 = 9 + Math.random()*5;
-  const parts = makeMouse(FURS[i % FURS.length]);
+  const parts = makeMouse();
+  const fur = new THREE.Color(FURS[i % FURS.length]);
+  for (const im of crewFur) im.setColorAt(i, fur);
   agents.push({
+    slot: i,                    // its instance in the crew meshes, and its tail and whiskers
     parts,
     bodyPos: new THREE.Vector3(Math.cos(a0)*r0, .42, Math.sin(a0)*r0),
     pos: new THREE.Vector3(Math.cos(a0)*r0, 0, Math.sin(a0)*r0),
@@ -3457,17 +3633,22 @@ for (let i = 0; i < MOUSE_COUNT; i++){
 const crumbGeo = new THREE.BoxGeometry(.09, .09, .09);
 const crumbMat = new THREE.MeshStandardMaterial({color:0xeaa63e, roughness:.6});
 const crumbs = [];
+/* a crumb is a pose; the live ones are packed into one instanced mesh a frame */
+const CRUMB_MAX = 71;
+const crumbInst = new THREE.InstancedMesh(crumbGeo, crumbMat, CRUMB_MAX);
+crumbInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+crumbInst.count = 0; crumbInst.visible = false;
+crumbInst.frustumCulled = false;
+scene.add(crumbInst);
 function spawnCrumb(p){
   let c = crumbs.find(k => !k.alive);
   if (!c){
-    if (crumbs.length > 70) return;
-    c = {mesh: new THREE.Mesh(crumbGeo, crumbMat), vel: new THREE.Vector3(), life: 0, alive: false};
-    scene.add(c.mesh);
+    if (crumbs.length >= CRUMB_MAX) return;
+    c = {mesh: new THREE.Object3D(), vel: new THREE.Vector3(), life: 0, alive: false};
     crumbs.push(c);
   }
   c.alive = true;
   c.life = .85;
-  c.mesh.visible = true;
   c.mesh.position.copy(p);
   c.vel.set((Math.random()-.5)*1.4, 1.4 + Math.random()*1.4, (Math.random()-.5)*1.4);
 }
@@ -3663,7 +3844,8 @@ const clock = new THREE.Clock();
 
 function animate(){
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 1/30);
+  const rawDt = clock.getDelta();
+  const dt = Math.min(rawDt, 1/30);
   const t  = clock.elapsedTime;
 
   /* producers drop new blocks; Rapier rides them down the shelf and off the
@@ -3685,7 +3867,13 @@ function animate(){
   updateTruck(dt);
   const headlightNeed = (truck.visible && truckInfo.state !== "park")
     ? Math.max(0, 1 - skyDaylight*1.4) : 0;   // the driver kills the lights at the pad
-  for (const sp of truckSpots) sp.intensity = 2.4 * headlightNeed;
+  for (const sp of truckSpots){
+    sp.intensity = 2.4 * headlightNeed;
+    /* a dark headlight's shadow map is never sampled, but Three re-renders it
+       every frame regardless: two extra passes over every shadow caster in
+       its cone. Only refresh it while the beam is on (or before the first). */
+    sp.shadow.autoUpdate = headlightNeed > 0 || !sp.shadow.map;
+  }
   updateCows(dt, reduceMotion ? 0 : t);
   updateShelves(dt);
   updateBlocks(dt);
@@ -3720,12 +3908,14 @@ function animate(){
   }
 
   /* landing pops settle */
+  if (poppers.length) pilesDirty = true;
   for (let i = poppers.length - 1; i >= 0; i--){
     const p = poppers[i];
     p.t += dt/.22;
     if (p.t >= 1){ p.m.scale.setScalar(1); poppers.splice(i, 1); }
     else p.m.scale.setScalar(1 + .4*(1 - p.t)*(1 - p.t));
   }
+  if (pilesDirty) syncPiles();
   /* pieces arcing into the cartons */
   for (const f of flyers){
     if (!f.alive) continue;
@@ -4029,7 +4219,7 @@ function animate(){
       const L = tDir.length() || 1e-4;
       p.copy(pts[ti - 1]).addScaledVector(tDir, TAIL_SEG/L);
     }
-    updateTailMesh(u.tail, pts, a.bobPhase*2, .09 * stride);   // snake with the walk rhythm
+    updateTail(a.slot, pts, a.bobPhase*2, .09 * stride);   // snake with the walk rhythm
 
     if (a.eating){
       u.headG.rotation.x = .22 + Math.sin(a.nibblePhase) * .17;
@@ -4038,20 +4228,37 @@ function animate(){
     }
     u.alert.visible = scared;
     if (scared) u.alert.position.y = 1.03 + Math.sin(t*14)*.06;
+
+    /* hand the finished pose to the crew's instanced parts */
+    u.headG.updateMatrix(); u.bodyG.updateMatrix();
+    for (const im of crewHead) im.setMatrixAt(a.slot, u.headG.matrix);
+    for (const im of crewBody) im.setMatrixAt(a.slot, u.bodyG.matrix);
+    poseWhiskers(a.slot, u.headG.matrix);
   }
+  for (const im of crewHead) im.instanceMatrix.needsUpdate = true;
+  for (const im of crewBody) im.instanceMatrix.needsUpdate = true;
+  tails.geometry.attributes.position.needsUpdate = true;
+  tails.geometry.attributes.normal.needsUpdate = true;
+  whiskers.geometry.attributes.position.needsUpdate = true;
 
   /* crumbs */
+  let crumbN = 0;
   for (const c of crumbs){
     if (!c.alive) continue;
     c.life -= dt;
-    if (c.life <= 0){ c.alive = false; c.mesh.visible = false; continue; }
+    if (c.life <= 0){ c.alive = false; continue; }
     c.vel.y -= 5.5*dt;
     c.mesh.position.addScaledVector(c.vel, dt);
     if (c.mesh.position.y < .045){ c.mesh.position.y = .045; c.vel.set(0, 0, 0); }
     const s = Math.min(1, c.life/.3);
     c.mesh.scale.set(s, s, s);
     c.mesh.rotation.x += dt*4; c.mesh.rotation.z += dt*3;
+    c.mesh.updateMatrix();
+    crumbInst.setMatrixAt(crumbN++, c.mesh.matrix);
   }
+  crumbInst.count = crumbN;
+  crumbInst.visible = crumbN > 0;
+  crumbInst.instanceMatrix.needsUpdate = true;
 
   /* HUD */
   /* how loaded the shelves are, against a comfortably-full house */
@@ -4073,8 +4280,11 @@ function animate(){
   }
   logoOutline.rotation.copy(logoBlock.rotation);
   logoOutline.material.opacity = logoHover * .85;
-  logoRenderer.render(logoScene, logoCam);
-  renderer.render(scene, camera);
+  if (heroOnScreen || !window.__booted){
+    logoRenderer.render(logoScene, logoCam);
+    renderer.render(scene, camera);
+    adaptPixelRatio(rawDt);
+  }
   if (!window.__booted){ window.__booted = true; __load(100); }
 }
 __load(85);                                  // scene built, first frame next
