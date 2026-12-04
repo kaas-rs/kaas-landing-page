@@ -1,8 +1,9 @@
 name: Publish site
 
 # Deploys the landing page to https://kaas.rs/. That is the whole job — the
-# book is a separate Pages site built and deployed from kaas-rs/kaas-broker, which
-# this page links to by absolute URL. No handoff, no token, no cron.
+# books are separate Pages sites built and deployed from kaas-rs/kaas-broker and
+# kaas-rs/kaas-lib, which this page links to by absolute URL. No handoff, no
+# token, no cron. (mdbook/ is not deployed: the books carry their own copies.)
 
 on:
   push:
@@ -30,10 +31,10 @@ jobs:
           rm -rf _site
           mkdir _site
           cp index.html _site/
-          # The page is self-contained today (inline CSS/JS, data: URI
-          # favicon); this keeps an assets/ dir working if one is added.
-          if [ -d assets ]; then cp -r assets _site/; fi
+          # inline CSS and JS; assets/ holds the logo (also the favicon)
+          cp -r assets _site/
           test -f _site/index.html   # the landing page must own the root
+          test -f _site/assets/kaas-logo.svg
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4
