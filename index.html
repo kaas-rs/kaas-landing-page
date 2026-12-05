@@ -11,7 +11,13 @@
     --sidebar-bg:#3b2e2a; --sidebar-fg:#c8c9db; --active:#e69f67;
     --spacer:#45373a;     --page-bg:#e1e1db;    --page-fg:#262625;
     --muted:#6e6b5e;      --border:#b38f6b;     --active-deep:#b06a35;
+    /* Layout. Every block sits in one centred column with the same gutter, so
+       the nav, the blurb, the cards and the projects share left and right
+       edges; boxed text is inset by --inset (24px + the 1px border) in all of
+       them, so it shares a second line. Sections are --gap apart. */
+    --col:1000px; --gutter:24px; --inset:24px; --gap:72px;
   }
+  @media (max-width:600px){ :root{ --gutter:16px; --inset:20px; --gap:48px; } }
   *{margin:0;padding:0;box-sizing:border-box}
   html{scroll-behavior:smooth;scroll-padding-top:64px}   /* #projects lands below the sticky bar */
   body{background:var(--sidebar-bg);overflow-x:hidden;
@@ -22,7 +28,7 @@
      kaas-lib books pin to the top of their sidebars (mdbook/kaas-rs-nav.js,
      copied into each book's docs/). Change one, change all three. */
   .siteNav{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:6px 24px;
-    flex-wrap:wrap;padding:10px max(24px, calc((100% - 1000px) / 2));
+    flex-wrap:wrap;padding:10px max(var(--gutter), calc((100% - var(--col)) / 2));
     background:rgba(29,23,19,.9);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
     border-bottom:1px solid rgba(179,143,107,.28)}
   .siteNav__home{display:flex;align-items:center;gap:10px;margin-right:auto;
@@ -34,21 +40,21 @@
   .siteNav__links a:hover{color:#f7b455}
 
   /* ---- the header: logo, wordmark, tagline and the blurb ---- */
-  .hero{padding:64px 24px 60px;
+  .hero{padding:64px var(--gutter) 0;
     background:radial-gradient(110% 80% at 50% 0%, #4d3b2e 0%, #2f241f 60%, var(--sidebar-bg) 100%)}
   .logo{display:flex;align-items:center;justify-content:center;gap:26px;user-select:none}
   .logo__mark{width:148px;height:148px;display:block;
     filter:drop-shadow(0 6px 18px rgba(0,0,0,.35))}
-  .logo .kaas, .logo .tag{display:block;width:max-content;margin:0 auto}   /* measured as text, see fitTagline */
-  .logo .kaas{font-size:75px;font-weight:800;letter-spacing:.2em;color:#f7b455;line-height:1;
+  .logo .kaas, .logo .tag{display:block;width:max-content}   /* measured as text, see fitTagline */
+  .logo .kaas{font-size:75px;font-weight:800;letter-spacing:.2em;margin-right:-.2em;color:#f7b455;line-height:1;
     text-shadow:0 4px 10px rgba(20,12,6,.55), 0 3px 14px rgba(224,132,40,.45)}
-  .logo .tag{font-size:22px;letter-spacing:.14em;color:var(--sidebar-fg);
+  .logo .tag{font-size:22px;letter-spacing:.14em;margin-right:-.14em;color:var(--sidebar-fg);
     text-transform:uppercase;margin-top:10px;opacity:.9;white-space:nowrap}
 
-  .about{max-width:900px;margin:52px auto 0;
+  .about{max-width:var(--col);margin:56px auto 0;
     background:rgba(26,20,16,.5);
     border:1px solid rgba(247,180,85,.3);border-radius:16px;
-    padding:26px 34px;color:#e8ddca;font-size:15.5px;line-height:1.6}
+    padding:28px var(--inset);color:#e8ddca;font-size:15.5px;line-height:1.6}
   .about__kicker{display:block;margin-bottom:4px;color:#f7b455;font-size:11px;
     letter-spacing:.26em;text-transform:uppercase;opacity:.75}
   .about__title{margin:0 0 14px;color:#f5ecd9;font-size:clamp(22px, 3vw, 30px);
@@ -59,12 +65,12 @@
   .about em{color:#f7b455;font-style:normal;font-weight:600}
 
   /* ---- the sections under the header ---- */
-  .landing{padding:12px 24px 84px}
-  .cards{max-width:1000px;margin:0 auto;display:grid;
+  .landing{padding:var(--gap) var(--gutter) 84px}
+  .cards{max-width:var(--col);margin:0 auto;display:grid;
     grid-template-columns:repeat(3,1fr);gap:22px}
   .card{
     display:block;background:#463832;border:1px solid var(--border);
-    border-radius:8px;padding:26px 24px 22px;text-decoration:none;
+    border-radius:8px;padding:26px var(--inset) 22px;text-decoration:none;
     color:var(--sidebar-fg);
     transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease;
   }
@@ -73,7 +79,7 @@
   .card h2{font-size:19px;color:var(--active);margin-bottom:9px}
   .card p{font-size:13.5px;line-height:1.6;color:var(--sidebar-fg);opacity:.9;margin-bottom:14px}
   .card .go{color:#f7b455;font-size:15px;letter-spacing:.08em}
-  .licenseNote{max-width:1000px;margin:26px auto 0;font-size:12px;color:var(--muted);
+  .licenseNote{max-width:var(--col);margin:26px auto 0;font-size:12px;color:var(--muted);
     letter-spacing:.04em}
   .licenseNote a{color:var(--active)}
   @media (max-width:760px){.cards{grid-template-columns:1fr}}
@@ -81,7 +87,7 @@
   /* ---- the kaas-rs project directory, under the broker cards ----
      Not whole-card links like .card above: most projects have more than one
      place to go (docs, repo, a second repo), so each card carries its own. */
-  .projects{max-width:1000px;margin:76px auto 0}
+  .projects{max-width:var(--col);margin:var(--gap) auto 0}
   .projects__kicker{display:block;margin-bottom:4px;color:#f7b455;font-size:11px;
     letter-spacing:.26em;text-transform:uppercase;opacity:.75}
   .projects__title{color:#f5ecd9;font-size:clamp(22px, 3vw, 28px);font-weight:700;
@@ -90,7 +96,7 @@
     color:var(--sidebar-fg);opacity:.9;margin-bottom:28px}
   .projects__grid{display:grid;grid-template-columns:repeat(2,1fr);gap:22px}
   .project{display:flex;flex-direction:column;background:#463832;
-    border:1px solid var(--border);border-radius:8px;padding:24px 24px 20px;
+    border:1px solid var(--border);border-radius:8px;padding:24px var(--inset) 20px;
     color:var(--sidebar-fg)}
   .project__head{display:flex;align-items:baseline;justify-content:space-between;
     gap:14px;margin-bottom:10px}
@@ -112,15 +118,18 @@
   @media (max-width:760px){.projects__grid{grid-template-columns:1fr}}
 
   @media (max-width:600px){
-    .siteNav{padding:10px 16px}
-    .siteNav__home span{display:none}          /* the mark alone; the links need the row */
-    .siteNav__links{gap:6px 16px}
+    /* the mark alone, and tighter gaps, so the bar stays one row on a phone;
+       narrower than ~375px the links wrap under the mark, still left-aligned */
+    .siteNav{gap:6px 12px}
+    .siteNav__home span{display:none}
+    .siteNav__home img{width:24px;height:24px}
+    .siteNav__links{gap:6px 12px}
     .siteNav__links a{font-size:13px}
-    .hero{padding:40px 16px 36px}
+    .hero{padding-top:40px}
     .logo{flex-direction:column;gap:14px}
     .logo__mark{width:96px;height:96px}
     .logo .kaas{font-size:44px}
-    .about{margin-top:32px;padding:20px 20px}
+    .about{margin-top:32px;padding-top:20px;padding-bottom:20px}
   }
 </style>
 </head>
